@@ -1,4 +1,4 @@
-# // crater >= 2.3.0.dev0
+# // crater >= 2.3.0.dev2
 
 from ngwdocker import PackageBase
 from ngwdocker.base import AppImage
@@ -22,11 +22,16 @@ def on_apt(event):
 @AppImage.on_virtualenv.handler
 def on_virtualenv(event):
     version = "8.4.0"
-    archive = "mapserver-{0}.tar.gz".format(version)
+    archive = f"mapserver-{version}.tar.gz"
+    tag = "rel-" + version.replace(".", "-")
+
+    url = f"https://github.com/MapServer/MapServer/releases/download/{tag}/{archive}"
+    url = event.image.context.get_url(url)
+
     event.before_install(
         "( : ",
         "    cd /tmp",
-        "    curl -sSL https://download.osgeo.org/mapserver/{0} > {0}".format(archive),
+        "    curl -sSL {1} > {0}".format(archive, url),
         "    tar -zxf {0} && rm {0}".format(archive),
         "    mv mapserver-{0} mapserver && cd mapserver".format(version),
         "    mkdir build && cd build",
