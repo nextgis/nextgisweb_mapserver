@@ -24,8 +24,10 @@ def on_virtualenv(event):
     version = "8.4.0"
     archive = f"mapserver-{version}.tar.gz"
     tag = "rel-" + version.replace(".", "-")
+
     url = f"https://github.com/MapServer/MapServer/releases/download/{tag}/{archive}"
-    url, _ = event.image.context.apt_mirror(url)
+    url = event.image.context.get_url(url)
+
     event.before_install(
         "( : ",
         "    cd /tmp",
