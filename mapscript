@@ -1,0 +1,29 @@
+#!/bin/bash
+
+mapscript-requirement() (
+    set -euxo pipefail
+
+    tmp=$(mktemp -d /tmp/mapscript.XXXX)
+    cd "$tmp"
+
+    curl -fsSL "$1" | tar zxf - --strip-components=1
+
+    cmake -S . -B build \
+        -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+        -DLINK_STATIC_LIBMAPSERVER=ON \
+        -DWITH_PROTOBUFC=OFF \
+        -DWITH_FRIBIDI=OFF \
+        -DWITH_HARFBUZZ=OFF \
+        -DWITH_CAIRO=OFF \
+        -DWITH_FCGI=OFF \
+        -DWITH_POSTGIS=OFF \
+        -DWITH_WFS=OFF \
+        -DWITH_WCS=OFF \
+        -DWITH_LIBXML2=OFF \
+        -DWITH_PYTHON=ON \
+        >&2
+
+    cmake --build build --parallel "$(nproc)" >&2
+
+    echo "$tmp/build/src/mapscript/python"
+)

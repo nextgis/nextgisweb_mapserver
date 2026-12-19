@@ -1,5 +1,7 @@
 # // crater >= 2.4.0.dev0
 
+from pathlib import Path
+
 from ngwdocker import PackageBase
 from ngwdocker.base import AppImage
 
@@ -28,23 +30,6 @@ def on_virtualenv(event: AppImage.on_virtualenv) -> None:
     url = f"https://github.com/MapServer/MapServer/releases/download/{tag}/{archive}"
     url = event.context.get_url(url)
 
-    event.prologue(
-        'mapserver_tmp=$(mktemp -d /tmp/mapserver.XXXX)',
-        "mapscript_src=$mapserver_tmp/build/src/mapscript/python",
-    )
-
-    event.prologue.subshell(
-        "set -euxo pipefail",
-        "url={}".format(url),
-        "cd $mapserver_tmp",
-        "curl -fsSL $url | tar zxf - --strip-components=1",
-        "mkdir build && cd build",
-        "cmake \\",
-        "   -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DLINK_STATIC_LIBMAPSERVER=ON \\",
-        "   -DWITH_PROTOBUFC=OFF -DWITH_FRIBIDI=OFF -DWITH_HARFBUZZ=OFF -DWITH_CAIRO=OFF \\",
-        "   -DWITH_FCGI=OFF -DWITH_POSTGIS=OFF -DWITH_WFS=OFF -DWITH_WCS=OFF \\",
-        "   -DWITH_LIBXML2=OFF -DWITH_PYTHON=ON ../ \\",
-        "   > ../configure.out.txt && make",
-    )
-
+    event.recipe(Path(__file__).parent / "mapscript")
+    event.prologue(f"mapscript_src=$(mapscript-requirement {url})")
     event.requirement("$mapscript_src", prepend=True)
