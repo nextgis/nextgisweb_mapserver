@@ -1,3 +1,4 @@
+from nextgisweb.feature_layer import FeatureLayerMixin
 from nextgisweb.jsrealm import jsentry
 from nextgisweb.resource import Widget
 
@@ -9,15 +10,12 @@ class StyleWidget(Widget):
     operation = ("create", "update")
     amdmod = jsentry("@nextgisweb/mapserver/editor-widget")
 
-    def config(self):
-        res = super(StyleWidget, self).config()
+    def config(self) -> dict:
+        res = super().config()
 
         # TODO: Security
         if self.operation == "create":
-            res["initialXml"] = MapserverStyle.default_style_xml(self.obj.parent)
+            parent = self.obj.ensure_parent(FeatureLayerMixin)
+            res["initialXml"] = MapserverStyle.default_style_xml(parent.geometry_type)
 
         return res
-
-
-def setup_pyramid(comp, config):
-    pass

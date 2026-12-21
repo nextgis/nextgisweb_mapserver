@@ -18,7 +18,7 @@ def style():
     with transaction.manager:
         source = Path(__file__).parent / "data" / "nested_island.geojson"
         layer = VectorLayer().persist().from_ogr(source)
-        xml = MapserverStyle.default_style_xml(layer, color=color)
+        xml = MapserverStyle.default_style_xml(layer.geometry_type, color=color)
         yield MapserverStyle(parent=layer, xml=xml).persist()
 
 

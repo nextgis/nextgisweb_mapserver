@@ -1,9 +1,9 @@
 from . import primitive as p
-from .expressions import parser
+from .expressions.logic_expr_syntax import parser
 from .grammar import BlockDirective, CompositeDirective, PrimitiveKeyword, SimpleKeyword
 from .util import RNG
 
-registry = list()
+registry = []
 
 
 def register(cls):
@@ -41,7 +41,7 @@ class Enum(PrimitiveKeyword):
     primitive = p.Enum.subclass(choices=("a", "b"))
 
     @classmethod
-    def subclass(cls, name, choices=(), **kwargs):
+    def subclass(cls, name, choices=(), **kwargs):  # ty: ignore[incompatible-method-override]
         Subclass = PrimitiveKeyword.subclass(name, **kwargs)
         Subclass.primitive = p.Enum.subclass(choices=choices)
         return Subclass
@@ -327,7 +327,7 @@ class Metadata(BlockDirective):
     name = "METADATA"
 
     def from_xml(self, e):
-        self.value = dict()
+        self.value = {}
         for pr in e.iterfind("./item"):
             self.value[pr.attrib["key"]] = pr.attrib["value"]
 

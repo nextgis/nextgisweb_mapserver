@@ -1,10 +1,13 @@
+# ty: ignore[missing-attribute]
+from typing import Self
+
 from .util import RNG
 
 
 class Directive:
     @classmethod
     def subclass(cls, name, single=True, **kwargs):
-        class SubClass(cls):
+        class SubClass(cls):  # ty: ignore[unsupported-base]
             pass
 
         SubClass.name = name
@@ -77,14 +80,14 @@ class CompositeDirective(BlockDirective):
     """
 
     def __init__(self):
-        self.data = dict()
-        self.registry = dict()
+        self.data = {}
+        self.registry = {}
         for m in self.members:
-            self.data[m.name] = None if m.single else list()
+            self.data[m.name] = None if m.single else []
             self.directives = []
             self.registry[m.name] = m
 
-    def from_xml(self, e):
+    def from_xml(self, e) -> Self:
         for c in e.iterfind("./"):
             name = c.tag.upper()
             cls = self.registry[name]
@@ -96,7 +99,7 @@ class CompositeDirective(BlockDirective):
             if cls.single:
                 self.data[name] = mobj
             else:
-                self.data[name].append(mobj)
+                self.data[name].append(mobj)  # ty: ignore[missing-union-attribute]
 
         return self
 

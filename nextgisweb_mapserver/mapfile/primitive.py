@@ -1,15 +1,16 @@
+# ty: ignore[missing-attribute]
 import re
 
 from .util import RNG
 
 
-class Primitive(object):
+class Primitive:
     def __init__(self, value):
         self.value = value
 
     @classmethod
     def subclass(cls, **kwargs):
-        class Subclass(cls):
+        class Subclass(cls):  # ty: ignore[unsupported-base]
             pass
 
         for k, v in kwargs.items():
@@ -143,7 +144,7 @@ class Attribute(Primitive):
 
 class Composite(Primitive):
     def to_mapfile(self):
-        a = list()
+        a = []
         for k, p in self.items:
             a.append(self.value[k].to_mapfile())
 
@@ -151,11 +152,11 @@ class Composite(Primitive):
 
     @classmethod
     def from_xml(cls, e):
-        index = dict()
+        index = {}
         for k, p in cls.items:
             index[k] = p
 
-        value = dict()
+        value = {}
         for a, v in e.attrib.items():
             value[a] = index[a].from_xml(RNG.value(v))
 

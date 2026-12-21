@@ -1,20 +1,27 @@
 import datetime
-from io import BytesIO, StringIO
+from io import BytesIO
 from pkg_resources import resource_filename
 from random import choice
+from typing import Any
 
 import mapscript
 import sqlalchemy as sa
 from lxml import etree
 from lxml.builder import ElementMaker
-from PIL import Image
+from PIL import Image as PILImage
 from sqlalchemy.orm import Mapped, mapped_column
 from zope.interface import implementer
 
-from nextgisweb.env import env, gettext
+from nextgisweb.env import gettext, inject
 from nextgisweb.lib.geometry import Geometry
 
-from nextgisweb.feature_layer import GEOM_TYPE, IFeatureLayer, IFilterableFeatureLayer
+from nextgisweb.feature_layer import (
+    GEOM_TYPE,
+    Feature,
+    FeatureLayerMixin,
+    IFeatureLayer,
+    IFilterableFeatureLayer,
+)
 from nextgisweb.render import (
     IExtentRenderRequest,
     ILegendableStyle,
@@ -22,9 +29,11 @@ from nextgisweb.render import (
     ITileRenderRequest,
 )
 from nextgisweb.resource import DataScope, Resource, ResourceScope, SColumn, Serializer
-from nextgisweb.resource.exception import ValidationError
+from nextgisweb.spatial_ref_sys import SRS
 
-from .mapfile import Map, mapfile, registry, schema
+from nextgisweb_mapserver.component import MapserverComponent
+
+from .util import check_style, xml_to_mapobj
 
 # ColorBrewer
 _RNDCOLOR = (
@@ -45,20 +54,22 @@ _RNDCOLOR = (
 
 @implementer(IExtentRenderRequest, ITileRenderRequest)
 class RenderRequest:
-    def __init__(self, style, srs, cond):
+    def __init__(self, style: MapserverStyle, srs: SRS, cond: dict | None = None) -> None:
         self.style = style
         self.srs = srs
-        self.params = dict()
+        self.params = dict[str, Any]()
         if cond is not None:
             if "filter" in cond:
                 self.params["feature_filter"] = cond["filter"]
 
-    def render_extent(self, extent, size):
+    def render_extent(
+        self, extent: tuple[float, float, float, float], size: tuple[int, int]
+    ) -> PILImage.Image | None:
         return self.style.render_image(self.srs, extent, size, **self.params)
 
-    def render_tile(self, tile, size):
+    def render_tile(self, tile: tuple[int, int, int], size: int) -> PILImage.Image | None:
         extent = self.srs.tile_extent(tile)
-        params = dict(self.params, padding=size / 2)
+        params = dict(self.params, padding=size // 2)
         return self.style.render_image(self.srs, extent, (size, size), **params)
 
 
@@ -72,22 +83,27 @@ class MapserverStyle(Resource):
     xml: Mapped[str] = mapped_column(sa.Unicode)
 
     @classmethod
-    def check_parent(cls, parent):
-        return IFeatureLayer.providedBy(parent) and parent.geometry_type != GEOM_TYPE.NONE
+    def check_parent(cls, parent: Resource) -> bool:
+        if IFeatureLayer.providedBy(parent):
+            assert isinstance(parent, FeatureLayerMixin)
+            return parent.geometry_type != GEOM_TYPE.NONE
+        return False
 
     @property
-    def feature_layer(self):
-        return self.parent
+    def feature_layer(self) -> FeatureLayerMixin:
+        return self.ensure_parent(FeatureLayerMixin)
 
     @property
-    def srs(self):
-        return self.parent.srs
+    def srs(self) -> SRS | None:
+        return self.feature_layer.srs
 
-    def render_request(self, srs, cond=None):
+    def render_request(self, srs: SRS, cond: dict | None = None) -> RenderRequest:
         return RenderRequest(self, srs, cond)
 
     @classmethod
-    def default_style_xml(cls, layer, color=None):
+    def default_style_xml(
+        cls, geometry_type: str, color: tuple[int, int, int] | None = None
+    ) -> str:
         if color is None:
             color = choice(_RNDCOLOR)
 
@@ -104,7 +120,7 @@ class MapserverStyle(Resource):
 
         root = E.map(E.layer(E("class", style)), legend)
 
-        if layer.geometry_type in (
+        if geometry_type in (
             GEOM_TYPE.POINT,
             GEOM_TYPE.MULTIPOINT,
             GEOM_TYPE.POINTZ,
@@ -124,7 +140,15 @@ class MapserverStyle(Resource):
 
         return etree.tostring(root, pretty_print=True, encoding="unicode")
 
-    def render_image(self, srs, extent, size, *, feature_filter=None, padding=0):
+    def render_image(
+        self,
+        srs: SRS,
+        extent: tuple[float, float, float, float],
+        size: tuple[int, int],
+        *,
+        feature_filter: Any = None,  # noqa: ANN401
+        padding: int = 0,
+    ) -> PILImage.Image | None:
         res_x = (extent[2] - extent[0]) / size[0]
         res_y = (extent[3] - extent[1]) / size[1]
 
@@ -139,11 +163,12 @@ class MapserverStyle(Resource):
 
         target_box = (padding, padding, size[0] + padding, size[1] + padding)
 
-        feature_layer = self.parent
+        feature_layer = self.feature_layer
         feature_query = feature_layer.feature_query()
 
         if feature_filter is not None and IFilterableFeatureLayer.providedBy(feature_layer):
-            filter_program = feature_layer.filter_parser.parse(feature_filter)
+            filter_parser = feature_layer.filter_parser  # ty: ignore[missing-attribute]
+            filter_program = filter_parser.parse(feature_filter)
             feature_query.set_filter_program(filter_program)
 
         feature_query.srs(srs)
@@ -174,11 +199,11 @@ class MapserverStyle(Resource):
         buf.write(gdimg.getBytes())
         buf.seek(0)
 
-        img = Image.open(buf)
+        img = PILImage.open(buf)
 
         return img.crop(target_box)
 
-    def render_legend(self):
+    def render_legend(self) -> BytesIO:
         mapobj = self._mapobj(features=[])
         gdimg = mapobj.drawLegend()
 
@@ -188,12 +213,12 @@ class MapserverStyle(Resource):
 
         return buf
 
-    def _mapobj(self, features):
-        # tmpf = NamedTemporaryFile(suffix='.map')
-        # buf = codecs.open(tmpf.name, 'w', 'utf-8')
-        buf = StringIO()
-
-        fieldnames = [f.keyname for f in self.parent.fields]
+    @inject()
+    def _mapobj(
+        self, features: list[Feature], *, mapserver: MapserverComponent = inject.arg()
+    ) -> mapscript.mapObj:
+        feature_layer = self.feature_layer
+        fieldnames = [f.keyname for f in feature_layer.fields]
 
         E = ElementMaker()
 
@@ -224,7 +249,7 @@ class MapserverStyle(Resource):
             ),
             E.extent(minx="-180", miny="-90", maxx="180", maxy="90"),
             E.projection("+init=epsg:4326"),
-            E.fontset(env.mapserver.options["fontset"]),
+            E.fontset(mapserver.options["fontset"]),
             E.symbolset(resource_filename("nextgisweb_mapserver", "symbolset")),
         ]
 
@@ -232,6 +257,7 @@ class MapserverStyle(Resource):
             emap.insert(0, i)
 
         elayer = emap.find("./layer")
+        assert elayer is not None
 
         layer_setup = [
             E.name("main"),
@@ -249,7 +275,7 @@ class MapserverStyle(Resource):
                     GEOM_TYPE.MULTIPOINTZ: "point",
                     GEOM_TYPE.MULTILINESTRINGZ: "line",
                     GEOM_TYPE.MULTIPOLYGONZ: "polygon",
-                }[self.parent.geometry_type]
+                }[feature_layer.geometry_type]
             ),
             E.template("dummy.html"),
             E.projection("+init=epsg:3857"),
@@ -268,7 +294,9 @@ class MapserverStyle(Resource):
                 continue
 
             symbol = type_elem.getparent()
+            assert symbol is not None
             image = symbol.find("./image")
+            assert image is not None
 
             # TODO: Set path to SVG marker library
             # image.text = ...
@@ -278,12 +306,7 @@ class MapserverStyle(Resource):
             image.text = "0 0 0 1 1 1 1 0 0 0"
             symbol.append(E.filled("true"))
 
-        obj = Map().from_xml(emap)
-        mapfile(obj, buf)
-
-        val = buf.getvalue()
-        mapobj = mapscript.fromstring(val)
-
+        mapobj = xml_to_mapobj(emap)
         layer = mapobj.getLayer(0)
 
         items = ",".join(fieldnames)
@@ -295,6 +318,7 @@ class MapserverStyle(Resource):
         for f in features:
             # MapServer has problems while rendering 3D geometries and
             # geometries with duplicate points.
+            assert isinstance(f.geom, Geometry)
             ogr_geom = f.geom.ogr
             ogr_geom.Set3D(False)
             ogr_geom.Simplify(0)
@@ -330,27 +354,8 @@ class XmlAttr(SColumn):
     def get(self, srlzr: Serializer) -> str:
         return super().get(srlzr)
 
-    def set(self, srlzr: Serializer, value: str, *, create: bool):
-        try:
-            layer = etree.fromstring(value)
-            relaxng = schema(Map)
-            relaxng.assertValid(layer)
-
-        except etree.XMLSyntaxError as e:
-            raise ValidationError(gettext("XML syntax error: %s") % str(e))
-
-        except etree.DocumentInvalid as e:
-            raise ValidationError(gettext("XML schema error: %s") % str(e))
-
-        for cls in registry:
-            if hasattr(cls, "assert_valid"):
-                tag = cls.name.lower()
-                for el in layer.xpath("//%s" % tag):
-                    try:
-                        cls.assert_valid(el)
-                    except Exception as e:
-                        raise ValidationError("{0} within <{1}> tag".format(str(e), tag))
-
+    def set(self, srlzr: Serializer, value: str, *, create: bool) -> None:
+        check_style(value)
         super().set(srlzr, value, create=create)
 
 

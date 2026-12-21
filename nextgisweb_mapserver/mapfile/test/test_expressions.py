@@ -1,20 +1,7 @@
-import ply.lex as lex
 import pytest
 
 from ..expressions.logic_expr_lexer import CharNotRecognizedError, lexer
 from ..expressions.logic_expr_syntax import TokenNotRecognizedError, parser
-
-
-def _tuple_to_token(t):
-    assert len(t) == 3
-
-    token = lex.LexToken()
-    token.type = t[0]
-    token.value = t[1]
-    token.lexpos = t[2]
-    token.lineno = 1
-
-    return token
 
 
 def get_tokens(token):
@@ -27,19 +14,6 @@ def get_tokens(token):
         if not tok:
             return tokens
         tokens.append(tok)
-
-
-def check_token_eq(token_list, expected_token_list):
-    assert len(token_list) == len(expected_token_list)
-
-    expected_token_list = [_tuple_to_token(t) for t in expected_token_list]
-    for i in range(len(token_list)):
-        token = token_list[i]
-        expected = expected_token_list[i]
-
-        assert token.type == expected.type
-        assert token.value == expected.value
-        assert token.lexpos == expected.lexpos
 
 
 data = {
@@ -128,7 +102,12 @@ data = {
 def test_tokens(line, expected):
     lexer.input(line)
     recived_tokens = get_tokens(line)
-    check_token_eq(recived_tokens, expected)
+
+    assert len(recived_tokens) == len(expected)
+    for token, (exp_type, exp_value, exp_lexpos) in zip(recived_tokens, expected):
+        assert token.type == exp_type
+        assert token.value == exp_value
+        assert token.lexpos == exp_lexpos
 
 
 @pytest.mark.parametrize(

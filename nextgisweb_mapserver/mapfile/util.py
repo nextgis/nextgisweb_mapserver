@@ -1,5 +1,4 @@
 from lxml.builder import ElementMaker
-from lxml.etree import RelaxNG, fromstring, tostring
 
 E = ElementMaker()
 RNG = ElementMaker(namespace="http://relaxng.org/ns/structure/1.0")
@@ -30,14 +29,3 @@ class MapfileBuffer:
 
     def end(self):
         self.write("END" + "\n", dedent=True)
-
-
-def schema(cls):
-    root = cls.element_schema()
-    root.set("datatypeLibrary", "http://www.w3.org/2001/XMLSchema-datatypes")
-    return RelaxNG(fromstring(tostring(root)))
-
-
-def mapfile(obj, buf):
-    buf = MapfileBuffer(buf)
-    obj.to_mapfile(buf)

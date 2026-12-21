@@ -7,14 +7,12 @@ _default_fontset = resource_filename("nextgisweb_mapserver", "fonts/fontset")
 
 
 class MapserverComponent(Component):
-    def setup_pyramid(self, config):
-        from . import view
-
-        view.setup_pyramid(self, config)
+    def setup_pyramid(self, config) -> None:  # noqa: ANN001
+        from . import view  # noqa: F401
 
     # fmt: off
     option_annotations = ((
-        Option('fontset', default=_default_fontset, doc=(
+        Option("fontset", default=_default_fontset, doc=(
             "List of fonts in MAPFILE FONTSET format")),
     ))
     # fmt: on
